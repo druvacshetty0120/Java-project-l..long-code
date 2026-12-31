@@ -1,0 +1,506 @@
+import java.awt.*;
+import java.awt.event.*;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.List;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+
+// ==================== CUSTOM EXCEPTION ====================
+class InvalidBookingException extends Exception {
+    public InvalidBookingException(String message) {
+        super(message);
+    }
+}
+
+// ==================== INTERFACE (ABSTRACTION) ====================
+interface Bookable {
+    double calculateFare(int seatCount);
+    String getAmenities();
+    String getBusCategory();
+}
+
+// ==================== ABSTRACT BASE CLASS ====================
+abstract class Bus implements Bookable {
+    private final String busId;
+    private final String busName;
+    private final String origin;
+    private final String destination;
+    private final String departureTime;
+    private final String arrivalTime;
+    private final double baseFare;
+    private final int totalSeats;
+    private final Set<Integer> bookedSeats;
+
+    public Bus(String busId, String busName, String origin, String destination,
+               String departureTime, String arrivalTime, double baseFare, int totalSeats) {
+        this.busId = busId;
+        this.busName = busName;
+        this.origin = origin;
+        this.destination = destination;
+        this.departureTime = departureTime;
+        this.arrivalTime = arrivalTime;
+        this.baseFare = baseFare;
+        this.totalSeats = totalSeats;
+        this.bookedSeats = new HashSet<>();
+    }
+
+    public String getBusId() { return busId; }
+    public String getBusName() { return busName; }
+    public String getOrigin() { return origin; }
+    public String getDestination() { return destination; }
+    public String getRouteLabel() { return origin + " -> " + destination; }
+    public String getDepartureTime() { return departureTime; }
+    public String getArrivalTime() { return arrivalTime; }
+    public double getBaseFare() { return baseFare; }
+    public int getTotalSeats() { return totalSeats; }
+
+    public boolean isSeatBooked(int seatNumber) {
+        return bookedSeats.contains(seatNumber);
+    }
+
+    public void reserveSeats(List<Integer> seats) throws InvalidBookingException {
+        if (seats == null || seats.isEmpty()) {
+            throw new InvalidBookingException("Please select at least one available seat.");
+        }
+        for (int seat : seats) {
+            if (seat < 1 || seat > totalSeats) {
+                throw new InvalidBookingException("Seat #" + seat + " is outside valid range (1-" + totalSeats + ").");
+            }
+            if (bookedSeats.contains(seat)) {
+                throw new InvalidBookingException("Seat #" + seat + " is already booked.");
+            }
+        }
+        bookedSeats.addAll(seats);
+    }
+
+    public void releaseSeats(List<Integer> seats) {
+        if (seats != null) {
+            bookedSeats.removeAll(seats);
+        }
+    }
+
+    public int getAvailableSeatCount() {
+        return totalSeats - bookedSeats.size();
+    }
+
+    @Override
+    public String toString() {
+        return busName + " (" + getBusCategory() + ") | " + departureTime + " - " + arrivalTime;
+    }
+}
+
+// ==================== SUBCLASSES (INHERITANCE & POLYMORPHISM) ====================
+class ExpressBus extends Bus {
+    public ExpressBus(String busId, String busName, String origin, String destination,
+                      String departureTime, String arrivalTime, double baseFare) {
+        super(busId, busName, origin, destination, departureTime, arrivalTime, baseFare, 24);
+    }
+
+    @Override
+    public double calculateFare(int seatCount) {
+        // 5% GST on non-AC express fare
+        return seatCount * getBaseFare() * 1.05;
+    }
+
+    @Override
+    public String getAmenities() {
+        return "Charging Port, Reading Light, Water Bottle, Live GPS";
+    }
+
+    @Override
+    public String getBusCategory() {
+        return "Express Seater";
+    }
+}
+
+class ACVolvoBus extends Bus {
+    public ACVolvoBus(String busId, String busName, String origin, String destination,
+                      String departureTime, String arrivalTime, double baseFare) {
+        super(busId, busName, origin, destination, departureTime, arrivalTime, baseFare, 24);
+    }
+
+    @Override
+    public double calculateFare(int seatCount) {
+        // 12% luxury/AC tax on Volvo multi-axle fare
+        return seatCount * getBaseFare() * 1.12;
+    }
+
+    @Override
+    public String getAmenities() {
+        return "Dual-Zone AC, Reclining Pushback Seats, Wi-Fi, Blanket, Charging Port";
+    }
+
+    @Override
+    public String getBusCategory() {
+        return "AC Volvo Multi-Axle";
+    }
+}
+
+class SleeperBus extends Bus {
+    public SleeperBus(String busId, String busName, String origin, String destination,
+                      String departureTime, String arrivalTime, double baseFare) {
+        super(busId, busName, origin, destination, departureTime, arrivalTime, baseFare, 24);
+    }
+
+    @Override
+    public double calculateFare(int seatCount) {
+        // 10% sleeper service charge
+        return seatCount * getBaseFare() * 1.10;
+    }
+
+    @Override
+    public String getAmenities() {
+        return "Private Curtain Berths, AC, Pillow & Linen, USB Charger, Night Lamp";
+    }
+
+    @Override
+    public String getBusCategory() {
+        return "AC Sleeper Coach";
+    }
+}
+
+// ==================== TICKET MODEL ====================
+class Ticket {
+    private final String pnr;
+    private final Bus bus;
+    private final String passengerName;
+    private final String phone;
+    private final String email;
+    private final List<Integer> seats;
+    private final double totalAmount;
+    private final String bookedAt;
+
+    public Ticket(String pnr, Bus bus, String passengerName, String phone,
+                  String email, List<Integer> seats, double totalAmount) {
+        this.pnr = pnr;
+        this.bus = bus;
+        this.passengerName = passengerName;
+        this.phone = phone;
+        this.email = email;
+        this.seats = new ArrayList<>(seats);
+        Collections.sort(this.seats);
+        this.totalAmount = totalAmount;
+        this.bookedAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"));
+    }
+
+    public String getPnr() { return pnr; }
+    public Bus getBus() { return bus; }
+    public String getPassengerName() { return passengerName; }
+    public List<Integer> getSeats() { return seats; }
+    public double getTotalAmount() { return totalAmount; }
+
+    public String formatReceipt() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("========================================================\n");
+        sb.append("               TRANSITGO BUS TICKET RECEIPT             \n");
+        sb.append("========================================================\n");
+        sb.append("PNR Number    : ").append(pnr).append("\n");
+        sb.append("Booked On     : ").append(bookedAt).append("\n");
+        sb.append("Passenger     : ").append(passengerName).append("\n");
+        sb.append("Phone         : ").append(phone).append("\n");
+        sb.append("Email         : ").append(email.isEmpty() ? "Not Provided" : email).append("\n");
+        sb.append("--------------------------------------------------------\n");
+        sb.append("Bus Service   : ").append(bus.getBusName()).append(" (").append(bus.getBusId()).append(")\n");
+        sb.append("Category      : ").append(bus.getBusCategory()).append("\n");
+        sb.append("Route         : ").append(bus.getRouteLabel()).append("\n");
+        sb.append("Schedule      : ").append(bus.getDepartureTime()).append("  -->  ").append(bus.getArrivalTime()).append("\n");
+        sb.append("Seat(s)       : ").append(seats).append(" (").append(seats.size()).append(" seat(s))\n");
+        sb.append("Amenities     : ").append(bus.getAmenities()).append("\n");
+        sb.append("--------------------------------------------------------\n");
+        sb.append(String.format("Total Paid    : INR %.2f (incl. applicable taxes)\n", totalAmount));
+        sb.append("========================================================\n");
+        return sb.toString();
+    }
+}
+
+// ==================== BOOKING SERVICE (BUSINESS LOGIC) ====================
+class BookingService {
+    private final List<Bus> fleet;
+    private final List<Ticket> tickets;
+    private int pnrCounter = 1042;
+
+    public BookingService() {
+        this.fleet = new ArrayList<>();
+        this.tickets = new ArrayList<>();
+        seedFleet();
+    }
+
+    private void seedFleet() {
+        fleet.add(new ACVolvoBus("KA-01-V1", "Karavali Cruiser Volvo", "Bengaluru", "Mangaluru", "22:15", "06:30", 850.0));
+        fleet.add(new SleeperBus("KA-01-S2", "Coastal Night Sleeper", "Bengaluru", "Mangaluru", "23:00", "07:15", 950.0));
+        fleet.add(new ExpressBus("KA-01-E3", "Malnad Express", "Bengaluru", "Mysuru", "07:30", "10:15", 260.0));
+        fleet.add(new ACVolvoBus("KA-01-V4", "Deccan AirBus AC", "Bengaluru", "Hyderabad", "20:30", "06:45", 1350.0));
+        fleet.add(new SleeperBus("KA-01-S5", "Sahyadri Sleeper Line", "Bengaluru", "Pune", "19:45", "09:30", 1450.0));
+        fleet.add(new ExpressBus("KA-01-E6", "Cauvery Day Liner", "Mysuru", "Bengaluru", "16:00", "18:45", 260.0));
+    }
+
+    public List<String> getUniqueRoutes() {
+        Set<String> routes = new LinkedHashSet<>();
+        for (Bus b : fleet) {
+            routes.add(b.getRouteLabel());
+        }
+        return new ArrayList<>(routes);
+    }
+
+    public List<Bus> getBusesForRoute(String route) {
+        List<Bus> matches = new ArrayList<>();
+        for (Bus b : fleet) {
+            if (b.getRouteLabel().equals(route)) {
+                matches.add(b);
+            }
+        }
+        return matches;
+    }
+
+    public List<Ticket> getAllTickets() {
+        return Collections.unmodifiableList(tickets);
+    }
+
+    public Ticket bookTicket(Bus bus, List<Integer> selectedSeats, String passengerName,
+                             String phone, String email) throws InvalidBookingException {
+        if (bus == null) {
+            throw new InvalidBookingException("No bus selected.");
+        }
+        if (passengerName == null || passengerName.trim().length() < 2) {
+            throw new InvalidBookingException("Please enter a valid passenger full name.");
+        }
+        String cleanPhone = phone == null ? "" : phone.replaceAll("\\s+", "");
+        if (!cleanPhone.matches("\\d{10}")) {
+            throw new InvalidBookingException("Please enter a valid 10-digit mobile number.");
+        }
+
+        bus.reserveSeats(selectedSeats);
+        try {
+            double total = bus.calculateFare(selectedSeats.size());
+            String pnr = "TG" + (pnrCounter++);
+            Ticket ticket = new Ticket(pnr, bus, passengerName.trim(), cleanPhone,
+                    email == null ? "" : email.trim(), selectedSeats, total);
+            tickets.add(ticket);
+            return ticket;
+        } catch (RuntimeException ex) {
+            bus.releaseSeats(selectedSeats);
+            throw new InvalidBookingException("Booking failed due to an internal error: " + ex.getMessage());
+        }
+    }
+
+    public void cancelTicket(String pnr) throws InvalidBookingException {
+        Iterator<Ticket> it = tickets.iterator();
+        while (it.hasNext()) {
+            Ticket t = it.next();
+            if (t.getPnr().equalsIgnoreCase(pnr.trim())) {
+                t.getBus().releaseSeats(t.getSeats());
+                it.remove();
+                return;
+            }
+        }
+        throw new InvalidBookingException("No active ticket found with PNR: " + pnr);
+    }
+}
+
+// ==================== MODERN SWING USER INTERFACE ====================
+public class BusBookingSystem extends JFrame {
+    // Color Palette (Modern Slate & Indigo Theme)
+    private static final Color BG_DARK = new Color(15, 23, 42);
+    private static final Color CARD_BG = new Color(30, 41, 59);
+    private static final Color CARD_ELEVATED = new Color(51, 65, 85);
+    private static final Color ACCENT_PRIMARY = new Color(99, 102, 241);
+    private static final Color ACCENT_HOVER = new Color(79, 70, 229);
+    private static final Color SUCCESS_GREEN = new Color(16, 185, 129);
+    private static final Color DANGER_RED = new Color(239, 68, 68);
+    private static final Color SELECTED_AMBER = new Color(245, 158, 11);
+    private static final Color TEXT_PRIMARY = new Color(248, 250, 252);
+    private static final Color TEXT_MUTED = new Color(148, 163, 184);
+
+    private final BookingService bookingService;
+    private final JComboBox<String> routeCombo;
+    private final JComboBox<Bus> busCombo;
+    private final JLabel routeInfoLabel;
+    private final JLabel amenitiesLabel;
+    private final JLabel availableCountLabel;
+    private final JPanel seatGridPanel;
+    private final JButton[] seatButtons = new JButton[24];
+    private final Set<Integer> currentSelection = new LinkedHashSet<>();
+
+    private final JTextField nameField;
+    private final JTextField phoneField;
+    private final JTextField emailField;
+    private final JLabel fareSummaryLabel;
+    private final JTextArea receiptArea;
+    private final DefaultListModel<String> bookingHistoryModel;
+
+    private Bus activeBus;
+
+    public BusBookingSystem() {
+        super("TransitGo - Bus Ticket Booking System (Java OOP Mini Project)");
+        this.bookingService = new BookingService();
+
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setSize(1180, 760);
+        setMinimumSize(new Dimension(1020, 680));
+        setLocationRelativeTo(null);
+        getContentPane().setBackground(BG_DARK);
+        setLayout(new BorderLayout(14, 14));
+
+        // Top Header Banner
+        add(createHeaderPanel(), BorderLayout.NORTH);
+
+        // Main Split Content: Left (Route + Seat Map), Right (Passenger Form + Receipt & Bookings)
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        splitPane.setBackground(BG_DARK);
+        splitPane.setBorder(new EmptyBorder(0, 14, 14, 14));
+        splitPane.setDividerLocation(640);
+        splitPane.setResizeWeight(0.55);
+
+        // Initialize controls referenced by listeners
+        routeCombo = new JComboBox<>(bookingService.getUniqueRoutes().toArray(new String[0]));
+        busCombo = new JComboBox<>();
+        routeInfoLabel = new JLabel();
+        amenitiesLabel = new JLabel();
+        availableCountLabel = new JLabel();
+        seatGridPanel = new JPanel(new GridLayout(6, 5, 10, 10)); // 4 seats + 1 aisle per row
+
+        nameField = createStyledTextField();
+        phoneField = createStyledTextField();
+        emailField = createStyledTextField();
+        fareSummaryLabel = new JLabel("Selected Seats: None  |  Total Fare: INR 0.00");
+        receiptArea = createReceiptTextArea();
+        bookingHistoryModel = new DefaultListModel<>();
+
+        splitPane.setLeftComponent(createLeftBookingPanel());
+        splitPane.setRightComponent(createRightDetailsPanel());
+        add(splitPane, BorderLayout.CENTER);
+
+        wireEvents();
+        populateBusesForSelectedRoute();
+    }
+
+    private JPanel createHeaderPanel() {
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(CARD_BG);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(CARD_ELEVATED, 1),
+                new EmptyBorder(14, 22, 14, 22)
+        ));
+
+        JLabel title = new JLabel("TransitGo Intercity Bus Reservation");
+        title.setFont(new Font("SansSerif", Font.BOLD, 21));
+        title.setForeground(TEXT_PRIMARY);
+
+        JLabel subtitle = new JLabel("Java Swing UI  •  Encapsulation, Inheritance, Polymorphism & Custom Exceptions");
+        subtitle.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        subtitle.setForeground(TEXT_MUTED);
+
+        JPanel textStack = new JPanel(new GridLayout(2, 1, 0, 3));
+        textStack.setOpaque(false);
+        textStack.add(title);
+        textStack.add(subtitle);
+
+        JLabel badge = new JLabel("  LIVE SEAT ENGINE  ");
+        badge.setFont(new Font("SansSerif", Font.BOLD, 11));
+        badge.setForeground(TEXT_PRIMARY);
+        badge.setBackground(ACCENT_PRIMARY);
+        badge.setOpaque(true);
+        badge.setBorder(new EmptyBorder(6, 10, 6, 10));
+
+        header.add(textStack, BorderLayout.WEST);
+        header.add(badge, BorderLayout.EAST);
+        return header;
+    }
+
+    private JPanel createLeftBookingPanel() {
+        JPanel leftPanel = new JPanel(new BorderLayout(12, 12));
+        leftPanel.setOpaque(false);
+
+        // Card 1: Route & Bus Selector
+        JPanel selectorCard = createCardPanel();
+        selectorCard.setLayout(new GridLayout(4, 1, 8, 8));
+
+        styleComboBox(routeCombo);
+        styleComboBox(busCombo);
+
+        JPanel comboRow = new JPanel(new GridLayout(1, 2, 12, 0));
+        comboRow.setOpaque(false);
+        comboRow.add(labeledBox("Select Route", routeCombo));
+        comboRow.add(labeledBox("Select Bus Service", busCombo));
+
+        routeInfoLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        routeInfoLabel.setForeground(TEXT_PRIMARY);
+
+        amenitiesLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        amenitiesLabel.setForeground(TEXT_MUTED);
+
+        availableCountLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
+        availableCountLabel.setForeground(SUCCESS_GREEN);
+
+        selectorCard.add(comboRow);
+        selectorCard.add(routeInfoLabel);
+        selectorCard.add(amenitiesLabel);
+        selectorCard.add(availableCountLabel);
+
+        // Card 2: Interactive Seat Map
+        JPanel seatCard = createCardPanel();
+        seatCard.setLayout(new BorderLayout(10, 10));
+
+        JPanel seatTopBar = new JPanel(new BorderLayout());
+        seatTopBar.setOpaque(false);
+
+        JLabel seatTitle = new JLabel("Interactive Seat Map (Front / Driver)");
+        seatTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
+        seatTitle.setForeground(TEXT_PRIMARY);
+
+        seatTopBar.add(seatTitle, BorderLayout.WEST);
+        seatTopBar.add(createLegendPanel(), BorderLayout.EAST);
+
+        seatGridPanel.setOpaque(false);
+        buildSeatGrid();
+
+        seatCard.add(seatTopBar, BorderLayout.NORTH);
+        seatCard.add(seatGridPanel, BorderLayout.CENTER);
+
+        leftPanel.add(selectorCard, BorderLayout.NORTH);
+        leftPanel.add(seatCard, BorderLayout.CENTER);
+        return leftPanel;
+    }
+
+    private JPanel createLegendPanel() {
+        JPanel legend = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        legend.setOpaque(false);
+        legend.add(legendSwatch("Available", SUCCESS_GREEN));
+        legend.add(legendSwatch("Selected", SELECTED_AMBER));
+        legend.add(legendSwatch("Booked", DANGER_RED));
+        return legend;
+    }
+
+    private JPanel legendSwatch(String text, Color color) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        p.setOpaque(false);
+        JLabel box = new JLabel("  ");
+        box.setOpaque(true);
+        box.setBackground(color);
+        box.setBorder(new LineBorder(TEXT_PRIMARY, 1));
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        lbl.setForeground(TEXT_MUTED);
+        p.add(box);
+        p.add(lbl);
+        return p;
+    }
+
+    private void buildSeatGrid() {
+        seatGridPanel.removeAll();
+        int seatNum = 1;
+        for (int row = 0; row < 6; row++) {
+            for (int col = 0; col < 5; col++) {
+                if (col == 2) {
+                    JLabel aisle = new JLabel("|", SwingConstants.CENTER);
+                    aisle.setForeground(TEXT_MUTED);
+                    seatGridPanel.add(aisle);
+                } else {
+                    final int currentSeat = seatNum++;
+                    JButton btn = new JButton("S" + cu
